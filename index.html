@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>【管理】掲示板・時間割送信</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+</head>
+<body class="bg-stone-100 text-stone-800 min-h-screen py-10 px-4">
+
+  <div class="max-w-md mx-auto bg-white rounded-2xl p-6 shadow-md border border-stone-200">
+    <div class="text-center mb-6">
+      <h1 class="text-lg font-bold text-stone-900 flex items-center justify-center gap-2">
+        <i class="fa-solid fa-wrench"></i> 管理者用コントロール
+      </h1>
+      <p class="text-[10px] text-stone-500 mt-1">時間割画像の更新やお知らせの追加が可能です</p>
+    </div>
+
+    <form id="admin-form" class="space-y-5">
+      
+      <!-- 送信先の選択 -->
+      <div>
+        <label class="block text-xs font-bold text-stone-700 mb-2 uppercase tracking-wider">送信先（アップデート対象）</label>
+        <select id="target-type" class="w-full bg-stone-50 border border-stone-300 rounded-lg p-3 text-xs focus:outline-none focus:ring-1 focus:ring-stone-500">
+          <option value="announcement">📢 おしらせ掲示板に新しく投稿する</option>
+          <option value="timetable_this">📅 「今週」の時間割画像 ＆ メモを更新</option>
+          <option value="timetable_last">📅 「先週」の時間割画像 ＆ メモを更新</option>
+        </select>
+      </div>
+
+      <!-- メッセージ入力 -->
+      <div>
+        <label class="block text-xs font-bold text-stone-700 mb-2 uppercase tracking-wider">メッセージ・連絡事項</label>
+        <textarea id="message" rows="5" class="w-full bg-stone-50 border border-stone-300 rounded-lg p-3 text-xs focus:outline-none focus:ring-1 focus:ring-stone-500 placeholder-stone-400" placeholder="メッセージを入力してください（時間割選択時は時間割下のメモになります）" required></textarea>
+      </div>
+
+      <!-- 画像アップロード -->
+      <div>
+        <label class="block text-xs font-bold text-stone-700 mb-2 uppercase tracking-wider">画像ファイル（任意）</label>
+        <div class="bg-stone-50 border border-dashed border-stone-300 rounded-lg p-4 text-center">
+          <input type="file" id="image-file" accept="image/*" class="w-full text-xs text-stone-500 file:mr-4 file:py-1.5 file:px-3 file:rounded file:border-0 file:text-xs file:font-semibold file:bg-stone-800 file:text-white hover:file:bg-stone-700 cursor-pointer">
+          <p class="text-[10px] text-stone-400 mt-2">※時間割の場合は新しい画像で上書きされます</p>
+        </div>
+      </div>
+
+      <!-- 送信ボタン -->
+      <button type="submit" id="submit-btn" class="w-full bg-stone-850 hover:bg-stone-800 text-white bg-stone-900 font-semibold py-3 rounded-lg text-xs tracking-widest shadow-sm transition duration-200 disabled:opacity-50">
+        データを送信して更新
+      </button>
+    </form>
+
+    <p id="status-msg" class="text-center text-xs mt-4 hidden"></p>
+  </div>
+
+  <script>
+    // 指定されたGASのウェブアプリURLを埋め込み済み
+    const GAS_API_URL = 'https://script.google.com/macros/s/AKfycbwiJeNwNmYoUgS90qwZdFXrIDtum802K3rJrGm1fEPr_aaum4Y5Q0ml1er9af2nm7J6GA/exec';
+
+    document.getElementById('admin-form').addEventListener('submit', async function(e) {
+      e.preventDefault();
+      
+      const submitBtn = document.getElementById('submit-btn');
+      const statusMsg = document.getElementById('status-msg');
+      const messageVal = document.getElementById('message').value;
+      const fileInput = document.getElementById('image-file');
+      const targetType = document.getElementById('target-type').value;
+
+      submitBtn.disabled = true;
+      submitBtn.innerText = 'アップロード中...';
+      
+      statusMsg.className = 'text-center text-xs mt-4 text-stone-600';
+      statusMsg.innerText = 'データを更新しています。少々お待ちください...';
+      statusMsg.classList.remove('hidden');
+
+      let fileData = null;
+      let fileName = null;
+      let mimeType = null;
+
+      if (fileInput.files.length > 0) {
+        const file = fileInput.files[0];
+        fileName = file.name;
+        mimeType = file.type;
+        fileData = await toBase64(file);
+      }
+
+      let type = "announcement";
+      let week = "";
+
+      if (targetType === "timetable_this") {
+        type = "timetable";
+        week = "今週";
+      } else if (targetType === "timetable_last") {
+        type = "timetable";
+        week = "先週";
+      }
+
+      const payload = {
+        type: type,
+        week: week,
+        message: messageVal,
+        fileData: fileData,
+        fileName: fileName,
+        mimeType: mimeType
+      };
+
+      try {
+        const response = await fetch(GAS_API_URL, {
+          method: 'POST',
+          body: JSON.stringify(payload)
+        });
+        const result = await response.json();
+
+        if (result.status === 'success') {
+          statusMsg.className = 'text-center text-xs mt-4 text-green-600 font-bold';
+          statusMsg.innerText = '更新に成功しました！';
+          document.getElementById('admin-form').reset();
+        } else {
+          throw new Error(result.message);
+        }
+      } catch (err) {
+        console.error(err);
+        statusMsg.className = 'text-center text-xs mt-4 text-red-600 font-bold';
+        statusMsg.innerText = '更新エラー: ' + err.message;
+      } finally {
+        submitBtn.disabled = false;
+        submitBtn.innerText = 'データを送信して更新';
+      }
+    });
+
+    function toBase64(file) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.readAsDataURL(file);
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = error => reject(error);
+      });
+    }
+  </script>
+</body>
+</html>
